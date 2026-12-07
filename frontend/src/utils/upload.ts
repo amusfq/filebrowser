@@ -269,7 +269,7 @@ export function handleFiles(
 
     uploadStore.upload(
       path,
-      file.name,
+      file.fullPath || file.name,
       file.file ?? null,
       file.overwrite || overwrite,
       type

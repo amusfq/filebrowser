@@ -18,8 +18,7 @@
           <div class="upload-eta">{{ formattedETA }} remaining</div>
           <div class="upload-percentage">{{ sentPercent }}% Completed</div>
           <div class="upload-fraction">
-            {{ sentMbytes }} /
-            {{ totalMbytes }}
+            {{ filesize(sentBytes) }} / {{ filesize(totalBytes) }}
           </div>
         </div>
         <button
@@ -32,6 +31,7 @@
         </button>
         <button
           class="action"
+          :aria-expanded="open"
           @click="toggle"
           aria-label="Toggle file upload list"
           title="Toggle file upload list"
@@ -52,15 +52,20 @@
           :aria-label="upload.name"
         >
           <div class="file-name">
-            <i class="material-icons"></i> {{ upload.name }}
+            <i class="material-icons" aria-hidden="true"></i>
+            <span class="upload-name" :title="upload.name">{{
+              upload.name
+            }}</span>
+            <span class="upload-size">
+              {{ filesize(upload.sentBytes) }} /
+              {{ filesize(upload.totalBytes) }}
+            </span>
           </div>
-          <div class="file-progress">
-            <div
-              v-bind:style="{
-                width: (upload.sentBytes / upload.totalBytes) * 100 + '%',
-              }"
-            ></div>
-          </div>
+          <progress
+            :aria-label="upload.name"
+            :value="upload.totalBytes ? upload.sentBytes : undefined"
+            :max="upload.totalBytes || 1"
+          ></progress>
         </div>
       </div>
     </div>
@@ -74,11 +79,12 @@ import { storeToRefs } from "pinia";
 import { computed, ref, watch } from "vue";
 import buttons from "@/utils/buttons";
 import { useI18n } from "vue-i18n";
+import { filesize } from "@/utils";
 import { partial } from "filesize";
 
 const { t } = useI18n({});
 
-const open = ref<boolean>(false);
+const open = ref(true);
 const speed = ref<number>(0);
 const eta = ref<number>(Infinity);
 
@@ -91,11 +97,11 @@ const byteToMbyte = partial({ exponent: 2 });
 const byteToKbyte = partial({ exponent: 1 });
 
 const sentPercent = computed(() =>
-  ((uploadStore.sentBytes / uploadStore.totalBytes) * 100).toFixed(2)
+  totalBytes.value
+    ? ((sentBytes.value / totalBytes.value) * 100).toFixed(2)
+    : "0"
 );
 
-const sentMbytes = computed(() => byteToMbyte(uploadStore.sentBytes));
-const totalMbytes = computed(() => byteToMbyte(uploadStore.totalBytes));
 const speedText = computed(() => {
   const bytes = speed.value;
 
@@ -136,6 +142,8 @@ const calculateSpeed = (sentBytes: number, oldSentBytes: number) => {
   }
 
   const elapsedTime = (Date.now() - (lastSpeedUpdate ?? 0)) / 1000;
+  if (elapsedTime <= 0) return;
+
   const bytesSinceLastUpdate = sentBytes - oldSentBytes;
   const currentSpeed = bytesSinceLastUpdate / elapsedTime;
 
@@ -172,6 +180,13 @@ const calculateEta = () => {
   eta.value = remainingSize / speedBytesPerSecond;
 };
 
+watch(
+  () => uploadStore.activeUploads.size > 0,
+  (active) => {
+    if (active) open.value = true;
+  }
+);
+
 watch(sentBytes, throttledCalculateSpeed);
 
 watch(totalBytes, (totalBytes, oldTotalBytes) => {
@@ -206,7 +221,6 @@ const toggle = () => {
 const abortAll = () => {
   if (confirm(t("upload.abortUpload"))) {
     buttons.done("upload");
-    open.value = false;
     uploadStore.abort();
     fileStore.reload = true; // Trigger reload in the file store
   }
